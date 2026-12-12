@@ -104,15 +104,14 @@ router.post("/register", requireParams(["role"]), (req, res) => {
     );
 });
 
-router.post(
-  "/login",
-  requireParams(["email", "password"]),
-  async (req, res) => {
+router.post("/login", requireParams(["role", "password"]), async (req, res) => {
+  const handleLogin = async () => {
     // verifies password
     try {
+      const targetCompare = req.body.role === "student" ? "nim" : "email";
       const result = await client.query(
-        `SELECT id_user, password FROM "user" WHERE email = $1 LIMIT 1;`,
-        [req.body.email],
+        `SELECT id_user, password FROM "user" WHERE ${targetCompare} = $1 LIMIT 1;`,
+        [req.body[targetCompare]],
       );
       if (result.rows.length < 1) return res.sendStatus(404);
 
@@ -135,7 +134,11 @@ router.post(
     } catch (err) {
       return handleError(res, err);
     }
-  },
-);
+  };
+
+  if (req.body.role === "student")
+    requireParamsAfter(req, res, ["nim"], () => handleLogin());
+  else requireParamsAfter(req, res, ["email"], () => handleLogin());
+});
 
 module.exports = router;

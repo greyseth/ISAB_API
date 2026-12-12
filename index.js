@@ -15,7 +15,9 @@ app.get("/", (req, res) => {
 });
 
 const userRouter = require("./routes/auth");
+const accountSetupRouter = require("./routes/accountsetup");
 app.use("/user", userRouter);
+app.use("/user/setup", accountSetupRouter);
 
 app.listen(port, () => {
   console.log("ISAB API is running");
