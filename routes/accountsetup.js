@@ -11,14 +11,22 @@ const upload = multer({ storage: storage });
 // GET methods
 router.get("/progress", authenticateToken, async (req, res) => {
   // return user setup progress
-  // TODO: return the user's id_resume if progress is at least 1
   const result = await client.query(
-    `SELECT nim, setup_progress FROM "user" WHERE id_user = $1;`,
+    `
+      SELECT u.nim, u.setup_progress, resume.id_resume
+      FROM "user" u
+      LEFT JOIN resume ON resume.id_user = u.id_user
+      WHERE u.id_user = $1
+      GROUP BY u.id_user, resume.id_resume;
+    `,
     [req.id_user],
   );
 
   if (result.rows.length < 1 || !result.rows[0].nim) return res.sendStatus(400);
-  res.status(200).json({ setup_progress: result.rows[0].setup_progress });
+  res.status(200).json({
+    setup_progress: result.rows[0].setup_progress,
+    id_resume: result.rows[0].id_resume,
+  });
 });
 
 // POST methods
@@ -192,10 +200,87 @@ router.post(
 
           break;
         case 3:
-          // TODO: Create job experience setup endpoint
+          // Params: {
+          //   experience: [
+          //    {institution, type, role, description, location, start_date, end_date, skills: '[]'}
+          //   ]
+          // }
 
-          break;
-        case 4:
+          let experience = req.body.experience
+            ? JSON.parse(req.body.experience)
+            : [];
+          if (experience.length < 1) return res.sendStatus(401);
+
+          let experienceQuery = "";
+          let experienceArray = [];
+
+          let countExp = 1;
+          experience.forEach((e, i) => {
+            experienceArray.push(req.body.id_resume);
+            experienceQuery += "(";
+
+            experienceQuery += `$${countExp},`;
+            countExp++;
+            Object.keys(e).forEach((k, ii) => {
+              if (k !== "skills") {
+                // skills will be handled in a separate part
+                experienceArray.push(e[k]);
+                experienceQuery += `$${countExp}${ii < Object.keys(e).length - 2 ? "," : ""}`;
+                countExp++;
+              }
+            });
+
+            experienceQuery += `)${i < experience.length - 1 ? "," : ""}`;
+          });
+
+          await client.query("BEGIN");
+          // insert resume_experience
+          const resumeExperienceInsert = await client.query(
+            `
+              INSERT INTO resume_experience(id_resume, institution, type, role, description, location, start_date, end_date)
+              VALUES ${experienceQuery}
+              RETURNING id_resume_experience;
+            `,
+            experienceArray,
+          );
+
+          experience = experience.map((e, i) => ({
+            ...e,
+            id_resume_experience:
+              resumeExperienceInsert.rows[i].id_resume_experience,
+          }));
+
+          // insert each individual skill for every resume_experience
+          let expSkillQuery = "";
+          let expSkillArray = [];
+          let expSkillCount = 1;
+          experience.forEach((e, i) => {
+            const skills = e.skills ? JSON.parse(e.skills) : [];
+            if (skills.length > 0) {
+              skills.forEach((s, ii) => {
+                expSkillQuery += `($${expSkillCount},`;
+                expSkillArray.push(e.id_resume_experience);
+                expSkillCount++;
+
+                expSkillQuery += `$${expSkillCount})${ii < skills.length - 1 || i < experience.length - 1 ? "," : ""}`;
+                expSkillArray.push(s);
+                expSkillCount++;
+              });
+            }
+          });
+
+          await client.query(
+            `
+              INSERT INTO resume_experience_skill(id_resume_experience, skill_name)
+              VALUES ${expSkillQuery}
+              ON CONFLICT DO NOTHING;
+            `,
+            expSkillArray,
+          );
+
+          await client.query("COMMIT");
+          res.sendStatus(201);
+
           break;
       }
     } catch (err) {
