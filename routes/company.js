@@ -54,6 +54,69 @@ router.post(
   },
 );
 
+router.get("/application", authenticateToken, async (req, res) => {
+  try {
+    // get company id
+    const company = await client.query(
+      `SELECT id_company FROM company WHERE id_owner = $1;`,
+      [req.id_user],
+    );
+    if (company.rows.length < 1) return res.sendStatus(404);
+
+    const id_company = company.rows[0].id_company;
+
+    // select: id_job, id_applicant, applicant_name, job_role, accepted, applied_date
+    const applications = await client.query(
+      `
+        SELECT
+          job.id_job, job.role, job.work_type,
+          applicant.id_user AS id_applicant, CONCAT(applicant.first_name, ' ', applicant.last_name) AS applicant_name,
+          application.accepted, application.date_created AS applied_date
+        FROM application
+          JOIN job ON job.id_job = application.id_job
+          JOIN "user" applicant ON applicant.id_user = application.id_user
+          JOIN company ON job.id_company = company.id_company
+        WHERE company.id_company = $1
+        GROUP BY job.id_job, applicant.id_user, application.id_application;
+      `,
+      [id_company],
+    );
+
+    res.status(200).json(applications.rows);
+  } catch (e) {
+    handleError(res, e);
+  }
+});
+
+router.post(
+  "/application/accept/:id_application",
+  authenticateToken,
+  async (req, res) => {
+    try {
+      // verify job ownership
+      const verify = await client.query(
+        `
+        SELECT company.id_owner
+        FROM application
+        JOIN job ON job.id_job = application.id_job
+        JOIN company ON company.id_company = job.id_company
+        GROUP BY company.id_owner;
+      `,
+      );
+      if (verify.rows.length < 1) return res.sendStatus(404);
+      if (verify.rows[0].id_owner !== req.id_user) return res.sendStatus(401);
+
+      await client.query(
+        `UPDATE application SET accepted = TRUE WHERE id_application = $1;`,
+        [req.params.id_application],
+      );
+      res.sendStatus(204);
+    } catch (e) {
+      handleError(res, e);
+    }
+  },
+);
+
 // Other get
 router.get("/:id_company", async (req, res) => {
   try {

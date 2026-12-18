@@ -14,7 +14,7 @@ router.post("/search", authenticateToken, async (req, res) => {
     const jobs = await client.query(
       `
         SELECT
-          job.role, job.salary, job.location, job.work_type, job.date_created,
+          job.id_job, job.role, job.salary, job.location, job.work_type, job.date_created,
           c.name AS company_name,
           STRING_AGG(DISTINCT skill.skill_name, ', ') AS skills, COUNT(DISTINCT skill.skill_name) AS skill_count
         FROM job
@@ -27,6 +27,39 @@ router.post("/search", authenticateToken, async (req, res) => {
     );
 
     res.status(200).json(jobs.rows);
+  } catch (e) {
+    handleError(res, e);
+  }
+});
+
+router.post("/apply/:id_job", authenticateToken, async (req, res) => {
+  try {
+    // verify user is student
+    const isStudent = await client.query(
+      `SELECT nim FROM "user" WHERE id_user = $1;`,
+      [req.id_user],
+    );
+    if (isStudent.rows.length < 1) return res.sendStatus(404);
+    if (!isStudent.rows[0].nim) return res.sendStatus(401);
+
+    // verify job is still accepting
+    const isAccepting = await client.query(
+      `SELECT accepting_status FROM job WHERE id_job = $1`,
+      [req.params.id_job],
+    );
+    if (isAccepting.rows.length < 1) return res.sendStatus(404);
+    if (!isAccepting.rows[0].accepting_status) return res.sendStatus(401);
+
+    // apply with resume
+    await client.query(
+      `
+        INSERT INTO application(id_user, id_job, accepted, date_created)
+        VALUES($1, $2, FALSE, NOW());
+      `,
+      [req.id_user, req.params.id_job],
+    );
+
+    return res.sendStatus(201);
   } catch (e) {
     handleError(res, e);
   }
