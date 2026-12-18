@@ -1,0 +1,120 @@
+const express = require("express");
+const authenticateToken = require("../middlewares/authenticateToken");
+const handleError = require("../utils/handleError");
+const client = require("../utils/db");
+const requireParams = require("../middlewares/requireParams");
+const router = express.Router();
+
+router.get("/resume{/:id_user}", authenticateToken, async (req, res) => {
+  console.log(req.params.id_user ?? req.id_user);
+  try {
+    let resume = await client.query(
+      `SELECT * FROM resume WHERE id_user = $1;`,
+      [req.params.id_user ?? req.id_user],
+    );
+
+    if (resume.rows.length < 1) return res.sendStatus(404);
+    resume = resume.rows[0];
+
+    const education = await client.query(
+      `SELECT * FROM resume_education WHERE id_resume = $1;`,
+      [resume.id_resume],
+    );
+    resume = { ...resume, education: education.rows };
+
+    const experience = await client.query(
+      `
+        SELECT resume_experience.*, STRING_AGG(DISTINCT resume_experience_skill.skill_name, ',') AS skills
+        FROM resume_experience
+        JOIN resume_experience_skill ON resume_experience_skill.id_resume_experience = resume_experience.id_resume_experience
+        WHERE id_resume = $1
+        GROUP BY resume_experience.id_resume_experience;
+      `,
+      [resume.id_resume],
+    );
+    resume = {
+      ...resume,
+      experience: experience.rows.map((e) => ({
+        ...e,
+        skills: e.skills.split(","),
+      })),
+    };
+
+    res.status(200).json(resume);
+  } catch (e) {
+    handleError(res, e);
+  }
+});
+
+router.get("/schedule{/:id_user}", authenticateToken, async (req, res) => {
+  try {
+    const schedule = await client.query(
+      `
+      SELECT time.*
+      FROM resume
+        JOIN schedule_time time ON time.id_schedule = resume.id_schedule
+      WHERE resume.id_user = $1
+      GROUP BY time.id_schedule, time.time, time.day, time.status;
+      `,
+      [req.params.id_user ?? req.id_user],
+    );
+
+    res.status(200).json(schedule.rows);
+  } catch (e) {
+    handleError(res, e);
+  }
+});
+
+router.get("/{:id_user}", authenticateToken, async (req, res) => {
+  try {
+    const profile = await client.query(
+      `
+        SELECT first_name, last_name, email, phone, date_created FROM "user" WHERE id_user = $1
+      `,
+      [req.params.id_user ?? req.id_user],
+    );
+
+    res.status(200).json(profile.rows[0]);
+  } catch (e) {
+    handleError(res, e);
+  }
+});
+
+// Creates schedule for self
+router.post(
+  "/schedule",
+  authenticateToken,
+  requireParams(["schedule"]),
+  async (req, res) => {
+    try {
+      await client.query("BEGIN");
+
+      let id_schedule = await client.query(
+        "SELECT get_or_create_schedule($1)",
+        [req.id_user],
+      );
+
+      id_schedule = id_schedule.rows[0].get_or_create_schedule;
+
+      await client.query(
+        `
+          INSERT INTO schedule_time(id_schedule, time, day, status)
+          SELECT
+            $1,
+            time.day, time.time, time.status
+          FROM jsonb_to_recordset($2::jsonb)
+          AS time(day TEXT, time TEXT, status INTEGER)
+        `,
+        [id_schedule, req.body.schedule],
+      );
+
+      await client.query("COMMIT");
+      res.status(201).json({ id_schedule: id_schedule });
+    } catch (e) {
+      await client.query("ROLLBACK");
+      handleError(res, e);
+    }
+  },
+);
+
+module.exports = router;

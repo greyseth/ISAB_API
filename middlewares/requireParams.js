@@ -4,6 +4,7 @@ function requireParams(params) {
 
     for (let i = 0; i < params.length; i++) {
       if (
+        !req.body ||
         req.body[params[i]] === undefined ||
         req.body[params[i]] === null ||
         req.body[params[i]] === NaN

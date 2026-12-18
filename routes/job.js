@@ -16,7 +16,7 @@ router.post("/search", authenticateToken, async (req, res) => {
         SELECT
           job.id_job, job.role, job.salary, job.location, job.work_type, job.date_created,
           c.name AS company_name,
-          STRING_AGG(DISTINCT skill.skill_name, ', ') AS skills, COUNT(DISTINCT skill.skill_name) AS skill_count
+          STRING_AGG(DISTINCT skill.skill_name, ',') AS skills, COUNT(DISTINCT skill.skill_name) AS skill_count
         FROM job
           JOIN company c ON c.id_company = job.id_company
           JOIN job_skill skill ON skill.id_job = job.id_job
