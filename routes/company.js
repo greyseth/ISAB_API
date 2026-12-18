@@ -93,25 +93,36 @@ router.post(
   authenticateToken,
   async (req, res) => {
     try {
+      await client.query("BEGIN");
+
       // verify job ownership
       const verify = await client.query(
         `
-        SELECT company.id_owner
-        FROM application
-        JOIN job ON job.id_job = application.id_job
-        JOIN company ON company.id_company = job.id_company
-        GROUP BY company.id_owner;
-      `,
+          SELECT company.id_owner, job.id_job
+          FROM application
+          JOIN job ON job.id_job = application.id_job
+          JOIN company ON company.id_company = job.id_company
+          GROUP BY company.id_owner, job.id_job;
+        `,
       );
       if (verify.rows.length < 1) return res.sendStatus(404);
-      if (verify.rows[0].id_owner !== req.id_user) return res.sendStatus(401);
 
+      const id_owner = verify.rows[0].id_owner;
+      const id_job = verify.rows[0].id_job;
+      if (id_owner !== req.id_user) return res.sendStatus(401);
+
+      // sets application status
       await client.query(
         `UPDATE application SET accepted = TRUE WHERE id_application = $1;`,
         [req.params.id_application],
       );
+      await client.query(
+        `UPDATE job SET accepting_status = FALSE WHERE id_job = $1;`,
+        [id_job],
+      );
       res.sendStatus(204);
     } catch (e) {
+      await client.query("ROLLBACK");
       handleError(res, e);
     }
   },
