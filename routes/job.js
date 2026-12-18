@@ -1,0 +1,177 @@
+const express = require("express");
+const authenticateToken = require("../middlewares/authenticateToken");
+const requireParams = require("../middlewares/requireParams");
+const handleError = require("../utils/handleError");
+const client = require("../utils/db");
+const router = express.Router();
+
+// for the home page
+router.post("/search", authenticateToken, async (req, res) => {
+  // optional params: search (string)
+  // select: id_job, name, salary, company name, location, type, skills, date_created
+
+  try {
+    const jobs = await client.query(
+      `
+        SELECT
+          job.role, job.salary, job.location, job.work_type, job.date_created,
+          c.name AS company_name,
+          STRING_AGG(DISTINCT skill.skill_name, ', ') AS skills, COUNT(DISTINCT skill.skill_name) AS skill_count
+        FROM job
+          JOIN company c ON c.id_company = job.id_company
+          JOIN job_skill skill ON skill.id_job = job.id_job
+        ${req.body ? "WHERE job.role ILIKE $1" : ""}
+        GROUP BY job.id_job, c.id_company;
+      `,
+      req.body ? [`%${req.body.search}%`] : null,
+    );
+
+    res.status(200).json(jobs.rows);
+  } catch (e) {
+    handleError(res, e);
+  }
+});
+
+router.post(
+  "/",
+  authenticateToken,
+  requireParams([
+    "id_company",
+    "role",
+    "salary",
+    "location",
+    "description",
+    "published",
+    "work_type",
+    "schedule", // array of objects containing the schedule times
+    "skill", // array of strings containing skill names
+  ]),
+  async (req, res) => {
+    try {
+      await client.query("BEGIN");
+
+      // Creates schedule table
+      const schedule = await client.query(
+        `
+          WITH new_schedule AS (
+            INSERT INTO schedule DEFAULT VALUES
+            RETURNING id_schedule
+          ),
+          insert_times AS (
+            INSERT INTO schedule_time (id_schedule, day, time, status)
+            SELECT
+              new_schedule.id_schedule,
+              time.day, time.time, time.status
+            FROM new_schedule
+            CROSS JOIN jsonb_to_recordset($1::jsonb)
+            AS time(day TEXT, time TEXT, status INTEGER)
+          )
+          SELECT id_schedule FROM new_schedule;
+        `,
+        [req.body.schedule],
+      );
+
+      if (schedule.rows.length < 1)
+        return res.status(500).json({ error: "failed to create schedule" });
+      const id_schedule = schedule.rows[0].id_schedule;
+
+      const job = await client.query(
+        `
+          INSERT INTO job(id_company, role, salary, location, description, accepting_status, published, work_type, date_created, date_updated, id_schedule)
+          VALUES ($1, $2, $3, $4, $5, TRUE, $6, $7, NOW(), NOW(), $8)
+          RETURNING id_job;
+        `,
+        [
+          req.body.id_company,
+          req.body.role,
+          parseInt(req.body.salary),
+          req.body.location,
+          req.body.description,
+          req.body.published ? true : false,
+          req.body.work_type,
+          id_schedule,
+        ],
+      );
+
+      if (job.rows.length < 1) return res.sendStatus(500);
+      const id_job = job.rows[0].id_job;
+
+      await client.query(
+        `
+          INSERT INTO job_skill(id_job, skill_name)
+          SELECT $1, skill
+          FROM UNNEST($2::text[]) AS skill;
+        `,
+        [id_job, JSON.parse(req.body.skill)],
+      );
+
+      await client.query("COMMIT");
+      res.status(201).json({ id_job: id_job });
+    } catch (e) {
+      await client.query("ROLLBACK");
+      handleError(res, e);
+    }
+  },
+);
+
+router.get("/:id_job", async (req, res) => {
+  try {
+    let job = await client.query(
+      `
+        SELECT
+          job.*,
+          c.id_company, c.name AS company_name, c.description AS company_description, c.founded_date AS company_founded_date, c.website_url AS company_website, c.address AS company_address, c.date_created AS company_date_created, c.date_updated AS company_date_updated
+        FROM job
+        LEFT JOIN company c ON c.id_company = job.id_company
+        WHERE id_job = $1
+        GROUP BY job.id_job, c.id_company;
+      `,
+      [req.params.id_job],
+    );
+    if (job.rows.length < 1) return res.sendStatus(404);
+
+    job = job.rows[0];
+    jobCompany = {};
+    Object.keys(job).forEach((k) => {
+      if (k.startsWith("company_")) {
+        jobCompany[k] = job[k];
+        delete job[k];
+      }
+    });
+
+    job = { ...job, company_details: jobCompany };
+
+    let skills = await client.query(
+      `SELECT skill_name FROM job_skill WHERE id_job = $1;`,
+      [req.params.id_job],
+    );
+    skills = skills.rows.map((s) => s.skill_name);
+    job = { ...job, skills: skills };
+
+    res.status(200).json(job);
+  } catch (e) {
+    handleError(res, e);
+  }
+});
+
+router.get("/:id_job/schedule", async (req, res) => {
+  try {
+    const scheduleTimes = await client.query(
+      `
+        SELECT st.*
+        FROM job
+        JOIN schedule s ON s.id_schedule = job.id_schedule
+        JOIN schedule_time st ON st.id_schedule = s.id_schedule
+        WHERE job.id_job = $1
+        GROUP BY st.id_schedule, st.time, st.day, st.status;
+      `,
+      [req.params.id_job],
+    );
+
+    res.status(200).json(scheduleTimes.rows);
+  } catch (e) {
+    handleError(res, e);
+  }
+});
+
+module.exports = router;
