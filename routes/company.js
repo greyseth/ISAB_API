@@ -71,7 +71,7 @@ router.get("/application", authenticateToken, async (req, res) => {
         SELECT
           job.id_job, job.role, job.work_type,
           applicant.id_user AS id_applicant, CONCAT(applicant.first_name, ' ', applicant.last_name) AS applicant_name,
-          application.accepted, application.date_created AS applied_date
+          application.id_application, application.accepted, application.date_created AS applied_date
         FROM application
           JOIN job ON job.id_job = application.id_job
           JOIN "user" applicant ON applicant.id_user = application.id_user
@@ -102,8 +102,10 @@ router.post(
           FROM application
           JOIN job ON job.id_job = application.id_job
           JOIN company ON company.id_company = job.id_company
+          WHERE application.id_applicaiton = $1
           GROUP BY company.id_owner, job.id_job;
         `,
+        [req.params.id_application],
       );
       if (verify.rows.length < 1) return res.sendStatus(404);
 
@@ -144,10 +146,10 @@ router.get("/job", authenticateToken, async (req, res) => {
     // select: role, salary, applicants count, date_created
     const jobs = await client.query(
       `
-        SELECT job.role, job.salary, COUNT(application.id_application) AS aplicants, job.date_created
+        SELECT job.id_job, job.role, job.salary, COUNT(application.id_application) AS aplicants, job.date_created
         FROM job
         JOIN company ON company.id_company = job.id_company
-        JOIN application ON application.id_job = job.id_job
+        LEFT JOIN application ON application.id_job = job.id_job
         WHERE company.id_company = $1
         GROUP BY job.id_job;
       `,

@@ -121,7 +121,7 @@ router.post(
 
       await client.query(
         `
-          INSERT INTO schedule_time(id_schedule, time, day, status)
+          INSERT INTO schedule_time(id_schedule, day, time, status)
           SELECT
             $1,
             time.day, time.time, time.status
