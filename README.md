@@ -1,0 +1,54 @@
+# ISAB API
+
+Base URL: `http://localhost:3001`
+
+## Authentication
+
+Protected endpoints require a bearer token:
+
+```http
+Authorization: Bearer <auth_token>
+```
+
+The token is returned by `POST /user/register` and `POST /user/login`, and expires after 30 days.
+
+## Endpoints
+
+| Method | Endpoint | Authentication | Required input | Optional input | Target output |
+|---|---|---|---|---|---|
+| `GET` | `/` | No | None | None | Plain text: `ISAB API is running` |
+| `POST` | `/user/register` | No | JSON `role` (`"student"` or a company-role value), plus: for `role: "student"`, `nim` and `password`; otherwise `first_name`, `last_name`, `email`, `phone`, and `password` | None | `201` with `{ "auth_token": "<JWT>" }`; `400` for missing parameters, `404` for an unknown student NIM, or `500` on server/database error |
+| `POST` | `/user/login` | No | JSON `role`, `password`, plus `nim` when `role` is `"student"` or `email` otherwise | None | `200` with `{ "auth_token": "<JWT>" }`; `400` for missing parameters, `401` for a wrong password, `404` for an unknown user, or `500` on server error |
+| `GET` | `/user/profile` | Bearer | None | None | `200` with the authenticated user's `{ first_name, last_name, email, phone, date_created }` |
+| `GET` | `/user/profile/:id_user` | Bearer | Path `id_user` | None | `200` with `{ first_name, last_name, email, phone, date_created }` for the requested user |
+| `GET` | `/user/profile/resume` | Bearer | None | None | `200` with the authenticated user's resume, including `education` and `experience` arrays |
+| `GET` | `/user/profile/resume/:id_user` | Bearer | Path `id_user` | None | `200` with the requested user's resume, including `education` and `experience` arrays |
+| `GET` | `/user/profile/schedule` | Bearer | None | None | `200` with an array of the authenticated user's schedule-time rows |
+| `GET` | `/user/profile/schedule/:id_user` | Bearer | Path `id_user` | None | `200` with an array of the requested user's schedule-time rows |
+| `POST` | `/user/profile/schedule` | Bearer | JSON `schedule`: array of objects containing `day`, `time`, and `status` | None | `201` with `{ "id_schedule": <number> }` |
+| `GET` | `/user/setup/progress` | Bearer | None | None | `200` with `{ "setup_progress": <value>, "id_resume": <number\|null> }`; `400` if setup has not started |
+| `POST` | `/user/setup/1` | Bearer, `multipart/form-data` | None enforced by middleware | `email`, `address`, `description`, `date_of_birth`, `profile` file, `title` JSON-string array, `skill` JSON-string array | `201` with no response body after saving personal details |
+| `POST` | `/user/setup/2` | Bearer | JSON `id_resume`, `education`: JSON-string array of `{ institution, level, start_date, end_date }` objects | None | `201` with no response body after inserting education |
+| `POST` | `/user/setup/3` | Bearer | JSON `id_resume`, `experience`: JSON-string array of `{ institution, type, role, description, location, start_date, end_date, skills }` objects; `skills` is a JSON-string array of skill names | None | `201` with no response body after inserting experience and skills |
+| `POST` | `/user/setup/4` | Bearer | Projects data (no project fields are currently implemented) | None | This route is not implemented: it currently produces no defined success response |
+| `GET` | `/company` | Bearer | None | None | `200` with the authenticated owner's company object, or `[]` if no company exists |
+| `POST` | `/company` | Bearer | JSON `name`, `description`, `founded_date`, `address` | `website_url` | `201` with no response body |
+| `GET` | `/company/application` | Bearer | None | None | `200` with company job applications containing `id_job`, `role`, `work_type`, `id_applicant`, `applicant_name`, `accepted`, and `applied_date` |
+| `POST` | `/company/application/accept/:id_application` | Bearer | Path `id_application` | None | `204` with no response body after marking the application accepted and stopping job acceptance |
+| `GET` | `/company/:id_company` | No | Path `id_company` | None | `200` with company fields plus `owner_name`, `email`, and `phone`; `404` if not found |
+| `POST` | `/job/search` | Bearer | None | JSON `search` string | `200` with matching job rows containing `id_job`, `role`, `salary`, `location`, `work_type`, `date_created`, `company_name`, `skills`, and `skill_count` |
+| `POST` | `/job/apply/:id_job` | Bearer | Path `id_job` | None | `201` with no response body after creating a pending application |
+| `POST` | `/job` | Bearer | JSON `id_company`, `role`, `salary`, `location`, `description`, `published`, `work_type`, `schedule` array of `{ day, time, status }`, `skill` JSON-string array | None | `201` with `{ "id_job": <number> }` |
+| `GET` | `/job/:id_job` | No | Path `id_job` | None | `200` with the job fields, `company_details`, and `skills`; `404` if not found |
+| `GET` | `/job/:id_job/schedule` | No | Path `id_job` | None | `200` with an array of schedule-time rows |
+| `GET` | `/application` | Bearer | None | None | `200` with the authenticated user's applications, including `id_application`, `accepted`, `date_applied`, `id_job`, `role`, `salary`, `id_company`, and `name` |
+
+## Common error responses
+
+| Status | Meaning |
+|---|---|
+| `400` | A required body parameter is missing |
+| `401` | No/invalid user authorization for the operation, or an invalid authorization header value |
+| `403` | The bearer token is invalid or expired |
+| `404` | A referenced user, student, company, job, resume, or application was not found |
+| `500` | Database or internal server error; the body is generally `{ "error": <error details> }` |
