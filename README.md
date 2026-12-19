@@ -35,15 +35,16 @@ The token is returned by `POST /user/register` and `POST /user/login`, and expir
 | `POST` | `/user/setup/4` | Bearer | Projects data (no project fields are currently implemented) | None | This route is not implemented: it currently produces no defined success response |
 | `GET` | `/company` | Bearer | None | None | `200` with the authenticated owner's company object, or `[]` if no company exists |
 | `POST` | `/company` | Bearer | JSON `name`, `description`, `founded_date`, `address` | `website_url` | `201` with no response body |
+| `GET` | `/company/job` | Bearer | None | None | `200` with the authenticated owner's jobs that have applications; each row contains `role`, `salary`, `aplicants` (application count), and `date_created`; `404` if the owner has no company |
 | `GET` | `/company/application` | Bearer | None | None | `200` with company job applications containing `id_job`, `role`, `work_type`, `id_applicant`, `applicant_name`, `accepted`, and `applied_date` |
 | `POST` | `/company/application/accept/:id_application` | Bearer | Path `id_application` | None | `204` with no response body after marking the application accepted and stopping job acceptance |
 | `GET` | `/company/:id_company` | No | Path `id_company` | None | `200` with company fields plus `owner_name`, `email`, and `phone`; `404` if not found |
-| `POST` | `/job/search` | Bearer | None | JSON `search` string | `200` with matching job rows containing `id_job`, `role`, `salary`, `location`, `work_type`, `date_created`, `company_name`, `skills`, and `skill_count` |
+| `POST` | `/job/search` | Bearer | None | JSON `search` string (defaults to an empty string) | `200` with matching job rows containing `id_job`, `role`, `salary`, `location`, `work_type`, `date_created`, `company_name`, `skills`, `skill_count`, and `has_applied` (the authenticated user's application count for that job) |
 | `POST` | `/job/apply/:id_job` | Bearer | Path `id_job` | None | `201` with no response body after creating a pending application |
 | `POST` | `/job` | Bearer | JSON `id_company`, `role`, `salary`, `location`, `description`, `published`, `work_type`, `schedule` array of `{ day, time, status }`, `skill` JSON-string array | None | `201` with `{ "id_job": <number> }` |
 | `GET` | `/job/:id_job` | No | Path `id_job` | None | `200` with the job fields, `company_details`, and `skills`; `404` if not found |
 | `GET` | `/job/:id_job/schedule` | No | Path `id_job` | None | `200` with an array of schedule-time rows |
-| `GET` | `/application` | Bearer | None | None | `200` with the authenticated user's applications, including `id_application`, `accepted`, `date_applied`, `id_job`, `role`, `salary`, `id_company`, and `name` |
+| `GET` | `/application` | Bearer | None | None | `200` with the authenticated user's applications, including `id_application`, `accepted`, `date_applied`, `id_job`, `role`, `salary`, `id_company`, and `name` (company name) |
 
 ## Common error responses
 
