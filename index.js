@@ -14,6 +14,12 @@ app.get("/", (req, res) => {
   res.send("ISAB API is running");
 });
 
+app.get("/img/:filename", (req, res) => {
+  res.sendFile(req.params.filename, {
+    root: path.join(__dirname + "/uploads"),
+  });
+});
+
 const userRouter = require("./routes/auth");
 const accountSetupRouter = require("./routes/accountsetup");
 const companyRouter = require("./routes/company");

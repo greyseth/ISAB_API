@@ -51,6 +51,10 @@ router.post(
 
     try {
       await client.query("BEGIN");
+      await client.query(
+        `UPDATE "user" SET setup_progress = $1 WHERE id_user = $2;`,
+        [step, req.id_user],
+      );
 
       // sets up the resume table entry
       const response = await client.query(
@@ -73,9 +77,11 @@ router.post(
       switch (step) {
         case 1:
           // Params: DoB, Address, description, [title], [skill], picture
+          //
+          console.log(req.files);
 
           let mediaResponse = undefined;
-          if (req.file != undefined) {
+          if (req.files.profile != undefined) {
             // Creates table entry for the uploaded picture
             mediaResponse = await client.query(
               `
@@ -83,9 +89,11 @@ router.post(
                   VALUES($1, $2, NOW())
                 RETURNING id_media;
               `,
-              [req.file.filename, req.id_user],
+              [req.files.profile[0].filename, req.id_user],
             );
           }
+
+          console.log(mediaResponse);
 
           // updates resume details
           await client.query(

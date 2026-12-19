@@ -5,11 +5,34 @@ const client = require("../utils/db");
 const requireParams = require("../middlewares/requireParams");
 const router = express.Router();
 
+// verifies the auth token and gets your pfp
+router.get("/validate", authenticateToken, async (req, res) => {
+  try {
+    const user = await client.query(
+      `
+        SELECT
+         	u.id_user, media.filename AS picture
+        FROM "user" u
+         	LEFT JOIN resume ON resume.id_user = u.id_user
+         	LEFT JOIN media ON media.id_media = resume.picture
+        WHERE u.id_user = $1
+        GROUP BY u.id_user, media.id_media;
+      `,
+      [req.id_user],
+    );
+
+    if (user.rows.length < 1) return res.sendStatus(404);
+    res.status(200).json(user.rows[0]);
+  } catch (e) {
+    handleError(res, e);
+  }
+});
+
 router.get("/resume{/:id_user}", authenticateToken, async (req, res) => {
   console.log(req.params.id_user ?? req.id_user);
   try {
     let resume = await client.query(
-      `SELECT * FROM resume WHERE id_user = $1;`,
+      `SELECT resume.*, media.filename AS picture FROM resume LEFT JOIN media ON media.id_media = resume.picture WHERE id_user = $1 GROUP BY resume.id_resume, media.id_media;`,
       [req.params.id_user ?? req.id_user],
     );
 
