@@ -120,6 +120,8 @@ router.post(
         `UPDATE job SET accepting_status = FALSE WHERE id_job = $1;`,
         [id_job],
       );
+
+      await client.query("COMMIT");
       res.sendStatus(204);
     } catch (e) {
       await client.query("ROLLBACK");
@@ -127,6 +129,36 @@ router.post(
     }
   },
 );
+
+router.get("/job", authenticateToken, async (req, res) => {
+  try {
+    // get company id
+    const company = await client.query(
+      `SELECT id_company FROM company WHERE id_owner = $1;`,
+      [req.id_user],
+    );
+    if (company.rows.length < 1) return res.sendStatus(404);
+
+    const id_company = company.rows[0].id_company;
+
+    // select: role, salary, applicants count, date_created
+    const jobs = await client.query(
+      `
+        SELECT job.role, job.salary, COUNT(application.id_application) AS aplicants, job.date_created
+        FROM job
+        JOIN company ON company.id_company = job.id_company
+        JOIN application ON application.id_job = job.id_job
+        WHERE company.id_company = $1
+        GROUP BY job.id_job;
+      `,
+      [id_company],
+    );
+
+    res.status(200).json(jobs.rows);
+  } catch (e) {
+    handleError(res, e);
+  }
+});
 
 // Other get
 router.get("/:id_company", async (req, res) => {

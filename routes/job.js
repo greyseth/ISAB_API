@@ -16,16 +16,20 @@ router.post("/search", authenticateToken, async (req, res) => {
         SELECT
           job.id_job, job.role, job.salary, job.location, job.work_type, job.date_created,
           c.name AS company_name,
-          STRING_AGG(DISTINCT skill.skill_name, ',') AS skills, COUNT(DISTINCT skill.skill_name) AS skill_count
+          STRING_AGG(DISTINCT skill.skill_name, ',') AS skills, COUNT(DISTINCT skill.skill_name) AS skill_count,
+          COUNT(DISTINCT app.id_application) AS has_applied
         FROM job
           JOIN company c ON c.id_company = job.id_company
           JOIN job_skill skill ON skill.id_job = job.id_job
-        ${req.body ? "WHERE job.role ILIKE $1" : ""}
+          LEFT JOIN application app ON app.id_job = job.id_job AND app.id_user = $1
+        WHERE job.role ILIKE $2
         GROUP BY job.id_job, c.id_company;
       `,
-      req.body ? [`%${req.body.search}%`] : null,
+      [req.id_user, `%${req.body?.search ?? ""}%`],
     );
 
+    console.log([req.id_user, `%${req.body?.search ?? ""}%`]);
+    console.log(jobs);
     res.status(200).json(jobs.rows);
   } catch (e) {
     handleError(res, e);
@@ -42,13 +46,19 @@ router.post("/apply/:id_job", authenticateToken, async (req, res) => {
     if (isStudent.rows.length < 1) return res.sendStatus(404);
     if (!isStudent.rows[0].nim) return res.sendStatus(401);
 
-    // verify job is still accepting
+    // verify job is still accepting and user hasn't already applied
     const isAccepting = await client.query(
-      `SELECT accepting_status FROM job WHERE id_job = $1`,
-      [req.params.id_job],
+      `SELECT accepting_status, COUNT(application.id_application) AS has_applied
+      FROM job LEFT JOIN application ON application.id_job = job.id_job AND application.id_user = $1
+      WHERE id_job = $2;`,
+      [req.id_user, req.params.id_job],
     );
     if (isAccepting.rows.length < 1) return res.sendStatus(404);
-    if (!isAccepting.rows[0].accepting_status) return res.sendStatus(401);
+    if (
+      !isAccepting.rows[0].accepting_status ||
+      isAccepting.rows[0].has_applied
+    )
+      return res.sendStatus(401);
 
     // apply with resume
     await client.query(

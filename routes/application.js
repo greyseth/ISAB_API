@@ -10,7 +10,7 @@ router.get("/", authenticateToken, async (req, res) => {
     const applications = await client.query(
       `
         SELECT
-          application.id_application, application.accepted, application.date_created AS date_applied
+          application.id_application, application.accepted, application.date_created AS date_applied,
           job.id_job, job.role, job.salary,
           company.id_company, company.name
         FROM application
