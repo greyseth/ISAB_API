@@ -3,6 +3,7 @@ const authenticateToken = require("../middlewares/authenticateToken");
 const requireParams = require("../middlewares/requireParams");
 const handleError = require("../utils/handleError");
 const client = require("../utils/db");
+const authenticateTokenOptional = require("../middlewares/authenticateTokenOptional");
 const router = express.Router();
 
 // for the home page
@@ -157,19 +158,21 @@ router.post(
   },
 );
 
-router.get("/:id_job", async (req, res) => {
+router.get("/:id_job", authenticateTokenOptional, async (req, res) => {
   try {
     let job = await client.query(
       `
         SELECT
           job.*,
-          c.id_company, c.name AS company_name, c.description AS company_description, c.founded_date AS company_founded_date, c.website_url AS company_website, c.address AS company_address, c.date_created AS company_date_created, c.date_updated AS company_date_updated
+          c.id_company, c.name AS company_name, c.description AS company_description, c.founded_date AS company_founded_date, c.website_url AS company_website, c.address AS company_address, c.date_created AS company_date_created, c.date_updated AS company_date_updated,
+          COUNT(DISTINCT application.id_application) AS has_applied
         FROM job
         LEFT JOIN company c ON c.id_company = job.id_company
-        WHERE id_job = $1
+        LEFT JOIN application ON application.id_job = job.id_job AND application.id_user = $1
+        WHERE job.id_job = $2
         GROUP BY job.id_job, c.id_company;
       `,
-      [req.params.id_job],
+      [req.id_user ?? -1, req.params.id_job],
     );
     if (job.rows.length < 1) return res.sendStatus(404);
 
