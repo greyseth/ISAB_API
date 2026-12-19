@@ -17,16 +17,18 @@ The token is returned by `POST /user/register` and `POST /user/login`, and expir
 | Method | Endpoint | Authentication | Required input | Optional input | Target output |
 |---|---|---|---|---|---|
 | `GET` | `/` | No | None | None | Plain text: `ISAB API is running` |
+| `GET` | `/img/:filename` | No | Path `filename` | None | The uploaded image file from `uploads` |
 | `POST` | `/user/register` | No | JSON `role` (`"student"` or a company-role value), plus: for `role: "student"`, `nim` and `password`; otherwise `first_name`, `last_name`, `email`, `phone`, and `password` | None | `201` with `{ "auth_token": "<JWT>" }`; `400` for missing parameters, `404` for an unknown student NIM, or `500` on server/database error |
 | `POST` | `/user/login` | No | JSON `role`, `password`, plus `nim` when `role` is `"student"` or `email` otherwise | None | `200` with `{ "auth_token": "<JWT>" }`; `400` for missing parameters, `401` for a wrong password, `404` for an unknown user, or `500` on server error |
 | `GET` | `/user/profile` | Bearer | None | None | `200` with the authenticated user's `{ first_name, last_name, email, phone, date_created }` |
+| `GET` | `/user/profile/validate` | Bearer | None | None | `200` with `{ "id_user": <number>, "picture": "<filename>" }`; `404` if the authenticated user has no matching profile row |
 | `GET` | `/user/profile/:id_user` | Bearer | Path `id_user` | None | `200` with `{ first_name, last_name, email, phone, date_created }` for the requested user |
-| `GET` | `/user/profile/resume` | Bearer | None | None | `200` with the authenticated user's resume, including `education` and `experience` arrays |
-| `GET` | `/user/profile/resume/:id_user` | Bearer | Path `id_user` | None | `200` with the requested user's resume, including `education` and `experience` arrays |
+| `GET` | `/user/profile/resume` | Bearer | None | None | `200` with the authenticated user's resume, including `picture`, `education`, and `experience` arrays |
+| `GET` | `/user/profile/resume/:id_user` | Bearer | Path `id_user` | None | `200` with the requested user's resume, including `picture`, `education`, and `experience` arrays |
 | `GET` | `/user/profile/schedule` | Bearer | None | None | `200` with an array of the authenticated user's schedule-time rows |
 | `GET` | `/user/profile/schedule/:id_user` | Bearer | Path `id_user` | None | `200` with an array of the requested user's schedule-time rows |
 | `POST` | `/user/profile/schedule` | Bearer | JSON `schedule`: array of objects containing `day`, `time`, and `status` | None | `201` with `{ "id_schedule": <number> }` |
-| `GET` | `/user/setup/progress` | Bearer | None | None | `200` with `{ "setup_progress": <value>, "id_resume": <number\|null> }`; `400` if setup has not started |
+| `GET` | `/user/setup/progress` | Bearer | None | None | `200` with `{ "setup_progress": <1-4>, "id_resume": <number\|null> }`; successful setup POSTs update `setup_progress` to the submitted step; `400` if setup has not started |
 | `POST` | `/user/setup/1` | Bearer, `multipart/form-data` | None enforced by middleware | `email`, `address`, `description`, `date_of_birth`, `profile` file, `title` JSON-string array, `skill` JSON-string array | `201` with no response body after saving personal details |
 | `POST` | `/user/setup/2` | Bearer | JSON `id_resume`, `education`: JSON-string array of `{ institution, level, start_date, end_date }` objects | None | `201` with no response body after inserting education |
 | `POST` | `/user/setup/3` | Bearer | JSON `id_resume`, `experience`: JSON-string array of `{ institution, type, role, description, location, start_date, end_date, skills }` objects; `skills` is a JSON-string array of skill names | None | `201` with no response body after inserting experience and skills |
