@@ -57,7 +57,7 @@ router.post("/apply/:id_job", authenticateToken, async (req, res) => {
     if (isAccepting.rows.length < 1) return res.sendStatus(404);
     if (
       !isAccepting.rows[0].accepting_status ||
-      isAccepting.rows[0].has_applied
+      parseInt(isAccepting.rows[0].has_applied)
     )
       return res.sendStatus(401);
 
