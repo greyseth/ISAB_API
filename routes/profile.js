@@ -3,6 +3,7 @@ const authenticateToken = require("../middlewares/authenticateToken");
 const handleError = require("../utils/handleError");
 const client = require("../utils/db");
 const requireParams = require("../middlewares/requireParams");
+const authenticateTokenOptional = require("../middlewares/authenticateTokenOptional");
 const router = express.Router();
 
 // verifies the auth token and gets your pfp
@@ -28,67 +29,75 @@ router.get("/validate", authenticateToken, async (req, res) => {
   }
 });
 
-router.get("/resume{/:id_user}", authenticateToken, async (req, res) => {
-  console.log(req.params.id_user ?? req.id_user);
-  try {
-    let resume = await client.query(
-      `SELECT resume.*, media.filename AS picture FROM resume LEFT JOIN media ON media.id_media = resume.picture WHERE id_user = $1 GROUP BY resume.id_resume, media.id_media;`,
-      [req.params.id_user ?? req.id_user],
-    );
+router.get(
+  "/resume{/:id_user}",
+  authenticateTokenOptional,
+  async (req, res) => {
+    console.log(req.params.id_user ?? req.id_user);
+    try {
+      let resume = await client.query(
+        `SELECT resume.*, media.filename AS picture FROM resume LEFT JOIN media ON media.id_media = resume.picture WHERE id_user = $1 GROUP BY resume.id_resume, media.id_media;`,
+        [req.params.id_user ?? req.id_user],
+      );
 
-    if (resume.rows.length < 1) return res.sendStatus(404);
-    resume = resume.rows[0];
+      if (resume.rows.length < 1) return res.sendStatus(404);
+      resume = resume.rows[0];
 
-    const education = await client.query(
-      `SELECT * FROM resume_education WHERE id_resume = $1;`,
-      [resume.id_resume],
-    );
-    resume = { ...resume, education: education.rows };
+      const education = await client.query(
+        `SELECT * FROM resume_education WHERE id_resume = $1;`,
+        [resume.id_resume],
+      );
+      resume = { ...resume, education: education.rows };
 
-    const experience = await client.query(
-      `
+      const experience = await client.query(
+        `
         SELECT resume_experience.*, STRING_AGG(DISTINCT resume_experience_skill.skill_name, ',') AS skills
         FROM resume_experience
         JOIN resume_experience_skill ON resume_experience_skill.id_resume_experience = resume_experience.id_resume_experience
         WHERE id_resume = $1
         GROUP BY resume_experience.id_resume_experience;
       `,
-      [resume.id_resume],
-    );
-    resume = {
-      ...resume,
-      experience: experience.rows.map((e) => ({
-        ...e,
-        skills: e.skills.split(","),
-      })),
-    };
+        [resume.id_resume],
+      );
+      resume = {
+        ...resume,
+        experience: experience.rows.map((e) => ({
+          ...e,
+          skills: e.skills.split(","),
+        })),
+      };
 
-    res.status(200).json(resume);
-  } catch (e) {
-    handleError(res, e);
-  }
-});
+      res.status(200).json(resume);
+    } catch (e) {
+      handleError(res, e);
+    }
+  },
+);
 
-router.get("/schedule{/:id_user}", authenticateToken, async (req, res) => {
-  try {
-    const schedule = await client.query(
-      `
+router.get(
+  "/schedule{/:id_user}",
+  authenticateTokenOptional,
+  async (req, res) => {
+    try {
+      const schedule = await client.query(
+        `
       SELECT time.*
       FROM resume
         JOIN schedule_time time ON time.id_schedule = resume.id_schedule
       WHERE resume.id_user = $1
       GROUP BY time.id_schedule, time.time, time.day, time.status;
       `,
-      [req.params.id_user ?? req.id_user],
-    );
+        [req.params.id_user ?? req.id_user],
+      );
 
-    res.status(200).json(schedule.rows);
-  } catch (e) {
-    handleError(res, e);
-  }
-});
+      res.status(200).json(schedule.rows);
+    } catch (e) {
+      handleError(res, e);
+    }
+  },
+);
 
-router.get("/{:id_user}", authenticateToken, async (req, res) => {
+router.get("/{:id_user}", authenticateTokenOptional, async (req, res) => {
   try {
     const profile = await client.query(
       `
