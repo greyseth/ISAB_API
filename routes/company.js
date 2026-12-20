@@ -102,7 +102,7 @@ router.post(
           FROM application
           JOIN job ON job.id_job = application.id_job
           JOIN company ON company.id_company = job.id_company
-          WHERE application.id_applicaiton = $1
+          WHERE application.id_application = $1
           GROUP BY company.id_owner, job.id_job;
         `,
         [req.params.id_application],
