@@ -48,15 +48,15 @@ router.post("/apply/:id_job", authenticateToken, async (req, res) => {
 
     // verify job is still accepting and user hasn't already applied
     const isAccepting = await client.query(
-      `SELECT accepting_status, COUNT(application.id_application) AS has_applied
+      `SELECT job.accepting_status, COUNT(application.id_application) AS has_applied
       FROM job LEFT JOIN application ON application.id_job = job.id_job AND application.id_user = $1
-      WHERE id_job = $2;`,
+      WHERE job.id_job = $2 GROUP BY job.id_job;`,
       [req.id_user, req.params.id_job],
     );
     if (isAccepting.rows.length < 1) return res.sendStatus(404);
     if (
       !isAccepting.rows[0].accepting_status ||
-      isAccepting.rows[0].has_applied
+      parseInt(isAccepting.rows[0].has_applied)
     )
       return res.sendStatus(401);
 
