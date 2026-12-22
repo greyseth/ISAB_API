@@ -54,6 +54,43 @@ router.post(
   },
 );
 
+router.put(
+  "/",
+  authenticateToken,
+  requireParams([
+    "name",
+    "description",
+    "founded_date",
+    "website_url",
+    "date_updated",
+  ]),
+  async (req, res) => {
+    try {
+      await client.query(
+        `
+        WITH compay_data AS (
+          SELECT id_company FROM company WHERE id_owner = $5
+          FOR UPDATE SKIP LOCKED
+        )
+        UPDATE company SET name = $1, description = $2, founded_date = $3, website_url = $4, NOW()
+        WHERE id_company = company_data.id_company;
+      `,
+        [
+          req.body.name,
+          req.body.description,
+          req.body.founded_date,
+          req.body.website_url,
+          req.id_user,
+        ],
+      );
+
+      res.sendStatus(201);
+    } catch (e) {
+      handleError(res, e);
+    }
+  },
+);
+
 router.get("/application", authenticateToken, async (req, res) => {
   try {
     // get company id
