@@ -93,8 +93,6 @@ router.post(
             );
           }
 
-          console.log(mediaResponse);
-
           // updates resume details
           await client.query(
             `

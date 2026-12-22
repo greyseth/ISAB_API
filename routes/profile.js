@@ -4,6 +4,9 @@ const handleError = require("../utils/handleError");
 const client = require("../utils/db");
 const requireParams = require("../middlewares/requireParams");
 const authenticateTokenOptional = require("../middlewares/authenticateTokenOptional");
+const storage = require("../utils/storage");
+const multer = require("multer");
+const requireParamsAfter = require("../middlewares/requireParamsAfter");
 const router = express.Router();
 
 // verifies the auth token and gets your pfp
@@ -142,6 +145,88 @@ router.post(
 
       await client.query("COMMIT");
       res.status(201).json({ id_schedule: id_schedule });
+    } catch (e) {
+      await client.query("ROLLBACK");
+      handleError(res, e);
+    }
+  },
+);
+
+// updats profile data
+const upload = multer({ storage: storage });
+router.put(
+  "/",
+  authenticateToken,
+  upload.fields([{ name: "profile", maxCount: 1 }]),
+  async (req, res) => {
+    try {
+      await client.query(`BEGIN`);
+
+      // checks profile type
+      const nim = await client.query(
+        `SELECT nim FROM "user" WHERE id_user = $1;`,
+        [req.id_user],
+      );
+      if (nim.rows.length < 1) return res.sendStatus(404);
+      if (nim.rows.nim) {
+        // is student
+        requireParamsAfter(
+          ["email", "address", "description", "date_of_birth"],
+          async () => {
+            await client.query(
+              `
+            UPDATE resume SET
+              personal_email = $1,
+              address = $2,
+              picture = $3,
+              description = $4,
+              date_of_birth = $5
+            WHERE id_user = $6;
+          `,
+              [
+                req.body.email,
+                req.body.address,
+                req.files.profile[0].filename,
+                req.body.description,
+                req.body.date_of_birth,
+                req.id_user,
+              ],
+            );
+          },
+        );
+      } else {
+        // is employer
+        requireParamsAfter(
+          ["first_name", "last_name", "email", "phone"],
+          async () => {
+            await client.query(
+              `
+                UPDATE "user" SET
+                  first_name = $1,
+                  last_name = $2,
+                  email = $3,
+                  phone = $4,
+                WHERE id_user = $5;
+              `,
+              [
+                req.body.first_name,
+                req.body.last_name,
+                req.body.email,
+                req.body.phone,
+                req.id_user,
+              ],
+            );
+          },
+        );
+      }
+
+      await client.query(
+        `UPDATE "user" SET date_updated = NOW() WHERE id_user = $1;`,
+        [req.id_user],
+      );
+      await client.query("COMMIT");
+
+      res.sendStatus(200);
     } catch (e) {
       await client.query("ROLLBACK");
       handleError(res, e);

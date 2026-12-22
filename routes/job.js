@@ -4,6 +4,7 @@ const requireParams = require("../middlewares/requireParams");
 const handleError = require("../utils/handleError");
 const client = require("../utils/db");
 const authenticateTokenOptional = require("../middlewares/authenticateTokenOptional");
+const sendEmail = require("../utils/emailUtil");
 const router = express.Router();
 
 // for the home page
@@ -29,8 +30,6 @@ router.post("/search", authenticateToken, async (req, res) => {
       [req.id_user, `%${req.body?.search ?? ""}%`],
     );
 
-    console.log([req.id_user, `%${req.body?.search ?? ""}%`]);
-    console.log(jobs);
     res.status(200).json(jobs.rows);
   } catch (e) {
     handleError(res, e);
@@ -151,6 +150,49 @@ router.post(
 
       await client.query("COMMIT");
       res.status(201).json({ id_job: id_job });
+
+      // Sends mail to users
+      let users = await client.query(
+        `SELECT email FROM "user" WHERE nim IS NOT NULL AND no_mail = FALSE;`,
+      );
+      users = users.rows.map((u) => u.email);
+
+      let jobDetails = await client.query(
+        `
+        SELECT job.id_job, job.role AS roleName, company.name AS companyName
+        FROM job
+        LEFT JOIN company ON company.id_company = job.id_company
+        WHERE job.id_job = $1
+        GROUP BY job.id_job, company.id_company;
+        `,
+        [id_job],
+      );
+      jobDetails = jobDetails.rows[0];
+
+      sendEmail(
+        users,
+        "ISAB New Job Posting",
+        `
+          <h1>Looking for a new opportunity?</h1><br>
+          <p>A new open job has just been posted!</p><br>
+          <p><span style="font-size: 1.3rem; font-weight: bold;">$roleName$</span> at $companyName$</p>
+          <a href="$url$">Visit job page</a>
+        `,
+        {
+          roleName: jobDetails.roleName,
+          companyName: jobDetails.companyName,
+          url: `${process.env.GMAIL_URL}/job/${jobDetails.id_job}`,
+        },
+        (error, info) => {
+          if (error) {
+            console.error("FAILED TO BROADCAST JOB");
+            console.error(error);
+          } else {
+            console.log("BROADCASTED EMAIL");
+            console.log(info);
+          }
+        },
+      );
     } catch (e) {
       await client.query("ROLLBACK");
       handleError(res, e);
