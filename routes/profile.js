@@ -13,7 +13,6 @@ router.get(
   "/resume{/:id_user}",
   authenticateTokenOptional,
   async (req, res) => {
-    console.log(req.params.id_user ?? req.id_user);
     try {
       let resume = await client.query(
         `SELECT resume.*, media.filename AS picture FROM resume LEFT JOIN media ON media.id_media = resume.picture WHERE id_user = $1 GROUP BY resume.id_resume, media.id_media;`,
@@ -189,29 +188,35 @@ router.put(
           });
         }
 
+        const filename = req.files?.profile?.[0]?.filename ?? null;
+        const updateParams = [
+          req.body.email,
+          req.body.address,
+          req.body.description,
+          req.body.date_of_birth,
+          req.id_user,
+        ];
+        if (filename) updateParams.push(filename);
         await client.query(
           `
-            WITH image_insert AS (
-              INSERT INTO media(filename, owner) VALUES($3, $6)
-              RETURNING id_media
-            )
+            ${
+              filename
+                ? `WITH image_insert AS (
+                INSERT INTO media(filename, owner) VALUES($6, $5)
+                RETURNING id_media
+              )`
+                : ""
+            }
             UPDATE resume SET
               personal_email = $1,
               address = $2,
-              picture = image_insert.id_media,
-              description = $4,
-              date_of_birth = $5
-            FROM image_insert
-            WHERE resume.id_user = $6;
+              ${filename ? "picture = image_insert.id_media," : ""}
+              description = $3,
+              date_of_birth = $4
+            ${filename ? "FROM image_insert" : ""}
+            WHERE resume.id_user = $5;
           `,
-          [
-            req.body.email,
-            req.body.address,
-            req.files?.profile?.[0]?.filename ?? null,
-            req.body.description,
-            req.body.date_of_birth,
-            req.id_user,
-          ],
+          updateParams,
         );
       } else {
         const required = ["first_name", "last_name", "email", "phone"];
