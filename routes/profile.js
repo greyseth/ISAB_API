@@ -9,29 +9,6 @@ const multer = require("multer");
 const requireParamsAfter = require("../middlewares/requireParamsAfter");
 const router = express.Router();
 
-// verifies the auth token and gets your pfp
-router.get("/validate", authenticateToken, async (req, res) => {
-  try {
-    const user = await client.query(
-      `
-        SELECT
-         	u.id_user, media.filename AS picture
-        FROM "user" u
-         	LEFT JOIN resume ON resume.id_user = u.id_user
-         	LEFT JOIN media ON media.id_media = resume.picture
-        WHERE u.id_user = $1
-        GROUP BY u.id_user, media.id_media;
-      `,
-      [req.id_user],
-    );
-
-    if (user.rows.length < 1) return res.sendStatus(404);
-    res.status(200).json(user.rows[0]);
-  } catch (e) {
-    handleError(res, e);
-  }
-});
-
 router.get(
   "/resume{/:id_user}",
   authenticateTokenOptional,
@@ -100,6 +77,29 @@ router.get(
   },
 );
 
+// verifies the auth token and gets your pfp
+router.get("/validate", authenticateToken, async (req, res) => {
+  try {
+    const user = await client.query(
+      `
+        SELECT
+         	u.id_user, media.filename AS picture
+        FROM "user" u
+         	LEFT JOIN resume ON resume.id_user = u.id_user
+         	LEFT JOIN media ON media.id_media = resume.picture
+        WHERE u.id_user = $1
+        GROUP BY u.id_user, media.id_media;
+      `,
+      [req.id_user],
+    );
+
+    if (user.rows.length < 1) return res.sendStatus(404);
+    res.status(200).json(user.rows[0]);
+  } catch (e) {
+    handleError(res, e);
+  }
+});
+
 router.get("/{:id_user}", authenticateTokenOptional, async (req, res) => {
   try {
     const profile = await client.query(
@@ -152,7 +152,7 @@ router.post(
   },
 );
 
-// updats profile data
+// updates profile data
 const upload = multer({ storage: storage });
 router.put(
   "/",
@@ -160,73 +160,100 @@ router.put(
   upload.fields([{ name: "profile", maxCount: 1 }]),
   async (req, res) => {
     try {
-      await client.query(`BEGIN`);
+      await client.query("BEGIN");
 
-      // checks profile type
-      const nim = await client.query(
-        `SELECT nim FROM "user" WHERE id_user = $1;`,
+      const result = await client.query(
+        `SELECT nim FROM "user" WHERE id_user = $1`,
         [req.id_user],
       );
-      if (nim.rows.length < 1) return res.sendStatus(404);
-      if (nim.rows.nim) {
-        // is student
-        requireParamsAfter(
-          ["email", "address", "description", "date_of_birth"],
-          async () => {
-            await client.query(
-              `
+
+      if (result.rows.length === 0) {
+        await client.query("ROLLBACK");
+        return res.sendStatus(404);
+      }
+
+      const isStudent = !!result.rows[0].nim;
+
+      if (isStudent) {
+        const required = ["email", "address", "description", "date_of_birth"];
+
+        const missing = required.filter(
+          (param) => req.body[param] === undefined,
+        );
+
+        if (missing.length) {
+          await client.query("ROLLBACK");
+          return res.status(400).json({
+            message: "Missing required parameters",
+            missing,
+          });
+        }
+
+        await client.query(
+          `
+            WITH image_insert AS (
+              INSERT INTO media(filename, owner) VALUES($3, $6)
+              RETURNING id_media
+            )
             UPDATE resume SET
               personal_email = $1,
               address = $2,
-              picture = $3,
+              picture = image_insert.id_media,
               description = $4,
               date_of_birth = $5
-            WHERE id_user = $6;
+            FROM image_insert
+            WHERE resume.id_user = $6;
           `,
-              [
-                req.body.email,
-                req.body.address,
-                req.files.profile[0].filename,
-                req.body.description,
-                req.body.date_of_birth,
-                req.id_user,
-              ],
-            );
-          },
+          [
+            req.body.email,
+            req.body.address,
+            req.files?.profile?.[0]?.filename ?? null,
+            req.body.description,
+            req.body.date_of_birth,
+            req.id_user,
+          ],
         );
       } else {
-        // is employer
-        requireParamsAfter(
-          ["first_name", "last_name", "email", "phone"],
-          async () => {
-            await client.query(
-              `
-                UPDATE "user" SET
-                  first_name = $1,
-                  last_name = $2,
-                  email = $3,
-                  phone = $4,
-                WHERE id_user = $5;
-              `,
-              [
-                req.body.first_name,
-                req.body.last_name,
-                req.body.email,
-                req.body.phone,
-                req.id_user,
-              ],
-            );
-          },
+        const required = ["first_name", "last_name", "email", "phone"];
+
+        const missing = required.filter(
+          (param) => req.body[param] === undefined,
+        );
+
+        if (missing.length) {
+          await client.query("ROLLBACK");
+          return res.status(400).json({
+            message: "Missing required parameters",
+            missing,
+          });
+        }
+
+        await client.query(
+          `
+            UPDATE "user" SET
+              first_name = $1,
+              last_name = $2,
+              email = $3,
+              phone = $4
+            WHERE id_user = $5;
+          `,
+          [
+            req.body.first_name,
+            req.body.last_name,
+            req.body.email,
+            req.body.phone,
+            req.id_user,
+          ],
         );
       }
 
       await client.query(
-        `UPDATE "user" SET date_updated = NOW() WHERE id_user = $1;`,
+        `UPDATE "user" SET date_updated = NOW() WHERE id_user = $1`,
         [req.id_user],
       );
-      await client.query("COMMIT");
 
-      res.sendStatus(200);
+      await client.query("COMMIT");
+      return res.sendStatus(200);
     } catch (e) {
       await client.query("ROLLBACK");
       handleError(res, e);

@@ -62,27 +62,35 @@ router.put(
     "description",
     "founded_date",
     "website_url",
-    "date_updated",
+    "address",
   ]),
   async (req, res) => {
     try {
-      await client.query(
+      console.log(req.body);
+      const update = await client.query(
         `
-        WITH compay_data AS (
-          SELECT id_company FROM company WHERE id_owner = $5
-          FOR UPDATE SKIP LOCKED
-        )
-        UPDATE company SET name = $1, description = $2, founded_date = $3, website_url = $4, NOW()
-        WHERE id_company = company_data.id_company;
-      `,
+          WITH company_data AS (
+            SELECT id_company
+            FROM company
+            WHERE id_owner = $6
+          )
+          UPDATE company
+          SET name = $1, description = $2, founded_date = $3, website_url = $4, address = $5, date_updated = NOW()
+          FROM company_data
+          WHERE company.id_company = company_data.id_company
+          RETURNING company.*;
+        `,
         [
           req.body.name,
           req.body.description,
           req.body.founded_date,
           req.body.website_url,
+          req.body.address,
           req.id_user,
         ],
       );
+
+      console.log(update);
 
       res.sendStatus(201);
     } catch (e) {

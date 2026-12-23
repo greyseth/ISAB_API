@@ -27,7 +27,6 @@ const companyRouter = require("./routes/company");
 const jobRouter = require("./routes/job");
 const applicationRouter = require("./routes/application");
 const profileRouter = require("./routes/profile");
-const sendEmail = require("./utils/emailUtil");
 app.use("/user", userRouter);
 app.use("/user/profile", profileRouter);
 app.use("/user/setup", accountSetupRouter);
