@@ -179,8 +179,8 @@ router.post(
           <a href="$url$">Visit job page</a>
         `,
         {
-          roleName: jobDetails.roleName,
-          companyName: jobDetails.companyName,
+          roleName: jobDetails.rolename,
+          companyName: jobDetails.companyname,
           url: `${process.env.GMAIL_URL}/job/${jobDetails.id_job}`,
         },
         (error, info) => {
