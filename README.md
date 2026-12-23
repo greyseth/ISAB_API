@@ -21,6 +21,7 @@ The token is returned by `POST /user/register` and `POST /user/login`, and expir
 | `POST` | `/user/register` | No | JSON `role` (`"student"` or a company-role value), plus: for `role: "student"`, `nim` and `password`; otherwise `first_name`, `last_name`, `email`, `phone`, and `password` | None | `201` with `{ "auth_token": "<JWT>" }`; `400` for missing parameters, `404` for an unknown student NIM, or `500` on server/database error |
 | `POST` | `/user/login` | No | JSON `role`, `password`, plus `nim` when `role` is `"student"` or `email` otherwise | None | `200` with `{ "auth_token": "<JWT>" }`; `400` for missing parameters, `401` for a wrong password, `404` for an unknown user, or `500` on server error |
 | `GET` | `/user/profile` | Bearer | None | None | `200` with the authenticated user's `{ first_name, last_name, email, phone, date_created }` |
+| `PUT` | `/user/profile` | Bearer, `multipart/form-data` | Student: `email`, `address`, `description`, `date_of_birth`, and `profile` file; company user: `first_name`, `last_name`, `email`, and `phone` | None | `200` after updating the authenticated user's profile; `400` for missing fields or `404` if the user was not found |
 | `GET` | `/user/profile/validate` | Bearer | None | None | `200` with `{ "id_user": <number>, "picture": "<filename>" }`; `404` if the authenticated user has no matching profile row |
 | `GET` | `/user/profile/:id_user` | Bearer | Path `id_user` | None | `200` with `{ first_name, last_name, email, phone, date_created }` for the requested user |
 | `GET` | `/user/profile/resume` | Bearer | None | None | `200` with the authenticated user's resume, including `picture`, `education`, and `experience` arrays |
@@ -35,6 +36,7 @@ The token is returned by `POST /user/register` and `POST /user/login`, and expir
 | `POST` | `/user/setup/4` | Bearer | Projects data (no project fields are currently implemented) | None | This route is not implemented: it currently produces no defined success response |
 | `GET` | `/company` | Bearer | None | None | `200` with the authenticated owner's company object, or `[]` if no company exists |
 | `POST` | `/company` | Bearer | JSON `name`, `description`, `founded_date`, `address` | `website_url` | `201` with no response body |
+| `PUT` | `/company` | Bearer | JSON `name`, `description`, `founded_date`, `website_url`, `date_updated` | None | `201` with no response body after updating the authenticated owner's company |
 | `GET` | `/company/job` | Bearer | None | None | `200` with the authenticated owner's jobs that have applications; each row contains `role`, `salary`, `aplicants` (application count), and `date_created`; `404` if the owner has no company |
 | `GET` | `/company/application` | Bearer | None | None | `200` with company job applications containing `id_job`, `role`, `work_type`, `id_applicant`, `applicant_name`, `accepted`, and `applied_date` |
 | `POST` | `/company/application/accept/:id_application` | Bearer | Path `id_application` | None | `204` with no response body after marking the application accepted and stopping job acceptance |
