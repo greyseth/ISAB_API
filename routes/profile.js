@@ -82,7 +82,7 @@ router.get("/validate", authenticateToken, async (req, res) => {
     const user = await client.query(
       `
         SELECT
-         	u.id_user, media.filename AS picture
+         	u.id_user, media.filename AS picture, u.nim IS NOT NULL AS is_student
         FROM "user" u
          	LEFT JOIN resume ON resume.id_user = u.id_user
          	LEFT JOIN media ON media.id_media = resume.picture
