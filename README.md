@@ -30,18 +30,18 @@ The token is returned by `POST /user/register` and `POST /user/login`, and expir
 | `GET` | `/user/profile/schedule/:id_user` | Bearer | Path `id_user` | None | `200` with an array of the requested user's schedule-time rows |
 | `POST` | `/user/profile/schedule` | Bearer | JSON `schedule`: array of objects containing `day`, `time`, and `status` | None | `201` with `{ "id_schedule": <number> }` |
 | `GET` | `/user/setup/progress` | Bearer | None | None | `200` with `{ "setup_progress": <1-4>, "id_resume": <number\|null> }`; successful setup POSTs update `setup_progress` to the submitted step; `400` if setup has not started |
-| `POST` | `/user/setup/1` | Bearer, `multipart/form-data` | None enforced by middleware | `email`, `address`, `description`, `date_of_birth`, `profile` file, `title` JSON-string array, `skill` JSON-string array | `201` with no response body after saving personal details |
+| `POST` | `/user/setup/1` | Bearer, `multipart/form-data` | None enforced by middleware | `email`, `address`, `description`, `date_of_birth`, `profile` file, `title` JSON-string array, `skill` JSON-string array, and the personal links `linkedin_url`, `x_url`, `instagram_url`, `youtube_url`, `website_url` (each an `http(s)` link; empty values are saved as `null`) | `201` with no response body after saving personal details; `422` with `{ "error": "Invalid link: <field>" }` when a link is not a valid `http(s)` link |
 | `POST` | `/user/setup/2` | Bearer | JSON `id_resume`, `education`: JSON-string array of `{ institution, level, start_date, end_date }` objects | None | `201` with no response body after inserting education |
 | `POST` | `/user/setup/3` | Bearer | JSON `id_resume`, `experience`: JSON-string array of `{ institution, type, role, description, location, start_date, end_date, skills }` objects; `skills` is a JSON-string array of skill names | None | `201` with no response body after inserting experience and skills |
 | `POST` | `/user/setup/4` | Bearer | Projects data (no project fields are currently implemented) | None | This route is not implemented: it currently produces no defined success response |
 | `GET` | `/company` | Bearer | None | None | `200` with the authenticated owner's company object, or `[]` if no company exists |
 | `POST` | `/company` | Bearer | JSON `name`, `description`, `founded_date`, `address` | `website_url` | `201` with no response body |
 | `PUT` | `/company` | Bearer | JSON `name`, `description`, `founded_date`, `website_url`, `date_updated` | None | `201` with no response body after updating the authenticated owner's company |
-| `GET` | `/company/job` | Bearer | None | None | `200` with the authenticated owner's jobs that have applications; each row contains `role`, `salary`, `aplicants` (application count), and `date_created`; `404` if the owner has no company |
+| `GET` | `/company/job` | Bearer | None | None | `200` with the authenticated owner's jobs; each row contains `id_job`, `role`, `salary`, `accepting_status` (`false` once an applicant was accepted), `aplicants` (application count), and `date_created`; `404` if the owner has no company |
 | `GET` | `/company/application` | Bearer | None | None | `200` with company job applications containing `id_job`, `role`, `work_type`, `id_applicant`, `applicant_name`, `accepted`, and `applied_date` |
 | `POST` | `/company/application/accept/:id_application` | Bearer | Path `id_application` | None | `204` with no response body after marking the application accepted and stopping job acceptance |
 | `GET` | `/company/:id_company` | No | Path `id_company` | None | `200` with company fields plus `owner_name`, `email`, and `phone`; `404` if not found |
-| `POST` | `/job/search` | Bearer | None | JSON `search` string (defaults to an empty string) | `200` with matching job rows containing `id_job`, `role`, `salary`, `location`, `work_type`, `date_created`, `company_name`, `skills`, `skill_count`, and `has_applied` (the authenticated user's application count for that job) |
+| `POST` | `/job/search` | Bearer | None | JSON `search` string (defaults to an empty string) | `200` with matching job rows containing `id_job`, `role`, `salary`, `location`, `work_type`, `date_created`, `company_name`, `skills`, `skill_count`, `has_applied` (the authenticated user's application count for that job), `working_days` (number of different days of the week in the job's schedule), and the recommender fields `recommended` (boolean), `match_score` (0 to 1) and `matched_skills` (skills of the job that are on the user's resume). See `utils/recommender.js` |
 | `POST` | `/job/apply/:id_job` | Bearer | Path `id_job` | None | `201` with no response body after creating a pending application |
 | `POST` | `/job` | Bearer | JSON `id_company`, `role`, `salary`, `location`, `description`, `published`, `work_type`, `schedule` array of `{ day, time, status }`, `skill` JSON-string array | None | `201` with `{ "id_job": <number> }` |
 | `GET` | `/job/:id_job` | No | Path `id_job` | None | `200` with the job fields, `company_details`, and `skills`; `404` if not found |
@@ -57,3 +57,15 @@ The token is returned by `POST /user/register` and `POST /user/login`, and expir
 | `403` | The bearer token is invalid or expired |
 | `404` | A referenced user, student, company, job, resume, or application was not found |
 | `500` | Database or internal server error; the body is generally `{ "error": <error details> }` |
+
+## Job recommender
+
+`POST /job/search` scores every job against the authenticated user's resume skills (`resume_skill` and the skills of their work experience) and wanted job titles (`resume_title`). The algorithm lives in `utils/recommender.js`:
+
+1. Skills are normalized, so `Node.js`, `node` and `NodeJS` are the same skill.
+2. Every skill gets an IDF weight over the jobs being searched: `idf = ln((N + 1) / (jobs asking for the skill + 1)) + 1`, so rare skills count for more than skills nearly every job asks for.
+3. Skill coverage = IDF weight of the job's skills the user has / IDF weight of all of the job's skills.
+4. `match_score = 0.8 * skill coverage + 0.2 * (1 if the job's role is similar to a job title on the resume)`.
+5. `recommended` is `true` when at least one skill matches and `match_score >= 0.25`.
+
+Users without a resume (or without skills) get `recommended: false` and `match_score: 0` on every job.

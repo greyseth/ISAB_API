@@ -191,7 +191,7 @@ router.get("/job", authenticateToken, async (req, res) => {
     // select: role, salary, applicants count, date_created
     const jobs = await client.query(
       `
-        SELECT job.id_job, job.role, job.salary, COUNT(application.id_application) AS aplicants, job.date_created
+        SELECT job.id_job, job.role, job.salary, job.accepting_status, COUNT(application.id_application) AS aplicants, job.date_created
         FROM job
         JOIN company ON company.id_company = job.id_company
         LEFT JOIN application ON application.id_job = job.id_job

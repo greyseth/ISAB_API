@@ -5,12 +5,15 @@ const handleError = require("../utils/handleError");
 const client = require("../utils/db");
 const authenticateTokenOptional = require("../middlewares/authenticateTokenOptional");
 const sendEmail = require("../utils/emailUtil");
+const { recommend } = require("../utils/recommender");
 const router = express.Router();
 
 // for the home page
 router.post("/search", authenticateToken, async (req, res) => {
   // optional params: search (string)
-  // select: id_job, name, salary, company name, location, type, skills, date_created
+  // select: id_job, name, salary, company name, location, type, skills, date_created,
+  //         working_days (days of the week the job's schedule has times on),
+  //         has_applied, and for the recommender: recommended, match_score, matched_skills
 
   try {
     const jobs = await client.query(
@@ -19,18 +22,44 @@ router.post("/search", authenticateToken, async (req, res) => {
           job.id_job, job.role, job.salary, job.location, job.work_type, job.date_created,
           c.name AS company_name,
           STRING_AGG(DISTINCT skill.skill_name, ',') AS skills, COUNT(DISTINCT skill.skill_name) AS skill_count,
-          COUNT(DISTINCT app.id_application) AS has_applied
+          ARRAY_AGG(DISTINCT skill.skill_name) AS skill_list,
+          COUNT(DISTINCT app.id_application) AS has_applied,
+          COUNT(DISTINCT LOWER(st.day)) AS working_days
         FROM job
           JOIN company c ON c.id_company = job.id_company
           JOIN job_skill skill ON skill.id_job = job.id_job
           LEFT JOIN application app ON app.id_job = job.id_job AND app.id_user = $1
+          LEFT JOIN schedule_time st ON st.id_schedule = job.id_schedule
         WHERE job.role ILIKE $2
         GROUP BY job.id_job, c.id_company;
       `,
       [req.id_user, `%${req.body?.search ?? ""}%`],
     );
 
-    res.status(200).json(jobs.rows);
+    // skills and wanted job titles of the user's resume (empty for users without one)
+    const resume = await client.query(
+      `
+        SELECT
+          ARRAY(SELECT rs.skill_name FROM resume_skill rs WHERE rs.id_resume = r.id_resume)
+          || ARRAY(
+            SELECT es.skill_name
+            FROM resume_experience e
+              JOIN resume_experience_skill es ON es.id_resume_experience = e.id_resume_experience
+            WHERE e.id_resume = r.id_resume
+          ) AS skills,
+          ARRAY(SELECT rt.title FROM resume_title rt WHERE rt.id_resume = r.id_resume) AS titles
+        FROM resume r
+        WHERE r.id_user = $1;
+      `,
+      [req.id_user],
+    );
+
+    const results = recommend(jobs.rows, resume.rows[0]).map((job) => {
+      const { skill_list, ...rest } = job; // only needed for the recommender
+      return rest;
+    });
+
+    res.status(200).json(results);
   } catch (e) {
     handleError(res, e);
   }

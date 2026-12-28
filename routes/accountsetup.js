@@ -6,6 +6,29 @@ const storage = require("../utils/storage");
 const handleError = require("../utils/handleError");
 const router = express.Router();
 
+// optional personal links saved in the resume table (step 1)
+const LINK_FIELDS = [
+  "linkedin_url",
+  "x_url",
+  "instagram_url",
+  "youtube_url",
+  "website_url",
+];
+
+// "" / missing -> null, a valid http(s) link -> the link, anything else -> undefined
+function cleanLink(value) {
+  if (typeof value !== "string" || value.trim() === "") return null;
+
+  const link = value.trim();
+  if (link.length > 300) return undefined;
+  try {
+    const url = new URL(link);
+    return url.protocol === "http:" || url.protocol === "https:" ? link : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 const upload = multer({ storage: storage });
 
 // GET methods
@@ -93,12 +116,24 @@ router.post(
             );
           }
 
+          // personal links (all optional): empty -> null, anything else must be an http(s) link
+          const links = {};
+          for (const field of LINK_FIELDS) {
+            const link = cleanLink(req.body[field]);
+            if (link === undefined) {
+              await client.query("ROLLBACK");
+              return res.status(422).json({ error: `Invalid link: ${field}` });
+            }
+            links[field] = link;
+          }
+
           // updates resume details
           await client.query(
             `
               UPDATE resume
-                SET personal_email = $1, address = $2, picture = $3, description = $4, date_of_birth = $5
-              WHERE id_resume = $6;
+                SET personal_email = $1, address = $2, picture = $3, description = $4, date_of_birth = $5,
+                  linkedin_url = $6, x_url = $7, instagram_url = $8, youtube_url = $9, website_url = $10
+              WHERE id_resume = $11;
             `,
             [
               req.body.email,
@@ -106,6 +141,11 @@ router.post(
               !mediaResponse ? null : mediaResponse.rows[0].id_media,
               req.body.description,
               req.body.date_of_birth,
+              links.linkedin_url,
+              links.x_url,
+              links.instagram_url,
+              links.youtube_url,
+              links.website_url,
               id_resume,
             ],
           );
